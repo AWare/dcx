@@ -404,56 +404,6 @@ func TestLaunchChoiceForKey(t *testing.T) {
 	}
 }
 
-func TestDcfSSHArgs(t *testing.T) {
-	for _, tc := range []struct {
-		mode  launchChoice
-		extra []string
-		want  []string
-	}{
-		{launchSSH, []string{"-c", "echo hi"}, []string{"--", "-c", "echo hi"}},
-		{launchChrome, nil, []string{"--chrome"}},
-		{launchPorts, nil, []string{"--forward-ports"}},
-	} {
-		got, err := dcfSSHArgs(tc.mode, tc.extra)
-		if err != nil || strings.Join(got, "|") != strings.Join(tc.want, "|") {
-			t.Errorf("dcfSSHArgs(%q, %v) = %v, %v", tc.mode, tc.extra, got, err)
-		}
-	}
-	if _, err := dcfSSHArgs(launchPorts, []string{"-c"}); err == nil {
-		t.Fatal("wanted shell args rejected for port forwarding")
-	}
-}
-
-func TestFishSSHArgs(t *testing.T) {
-	for _, tc := range []struct {
-		mode launchChoice
-		want []string
-	}{
-		{launchSSH, []string{"-c", "dcf-ssh $argv", "--"}},
-		{launchPorts, []string{"-c", "dcf-ssh $argv", "--", "--forward-ports"}},
-	} {
-		args, err := dcfSSHArgs(tc.mode, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := fishSSHArgs(args); !slices.Equal(got, tc.want) {
-			t.Errorf("%s: fish args = %q, want %q", tc.mode, got, tc.want)
-		}
-	}
-}
-
-func TestFishSSHArgRouting(t *testing.T) {
-	if _, err := exec.LookPath("fish"); err != nil {
-		t.Skip("fish is unavailable")
-	}
-	args := fishSSHArgs([]string{"--background-ports"})
-	args[1] = "function dcf-ssh; printf '%s\\n' $argv; end; " + args[1]
-	out, err := exec.Command("fish", append([]string{"--no-config"}, args...)...).CombinedOutput()
-	if err != nil || strings.TrimSpace(string(out)) != "--background-ports" {
-		t.Fatalf("fish -c: %v, output %q", err, out)
-	}
-}
-
 func TestRuntimeDuration(t *testing.T) {
 	now := time.Date(2026, 10, 29, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {

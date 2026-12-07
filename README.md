@@ -23,7 +23,14 @@ go install github.com/AWare/dcx/cmd/dcx@latest
 - `docker` and `devcontainer` CLI
 - `devenv` (only if regenerating `.devcontainer/user/devcontainer.json` from `.devcontainer/devenv.yaml`)
 - `gh` (optional, for forwarding a GitHub token and cloning composite projects)
-- `fish`, `ssh`, `ssh-keygen`, `jq`, `python3` (optional, for `dcf-ssh` SSH/Chrome/port-forwarding workflows)
+- OpenSSH client (`ssh`, `ssh-keygen`) on the host for SSH shells and port forwarding
+- `openssh-server`, `openssh-client` (for `ssh-keygen`), and `netcat-openbsd` in the container for SSH workflows; `python3` in the container for the optional macOS host-browser bridge
+
+### SSH setup
+
+With the usual Guardian Dev Env setup, provision the container's OpenSSH and netcat packages in the Dev Env configuration before creating the container. If using the dotfiles Dev Env configuration, these packages are already provisioned; run `dcx --rebuild` after updating an older container. For a custom Debian/Ubuntu-based image, include `openssh-server`, `openssh-client`, and `netcat-openbsd` in its package setup and rebuild.
+
+Run `dcx` on the host and press `s` for an SSH shell, or use `p` / `dcx --ports 8080` for port forwarding. `dcx` creates temporary keys and starts a loopback-only SSH server in the container; no manual `sshd` configuration, `authorized_keys`, or exposed SSH port is needed. SSH setup no longer requires a host Fish function, Python, or `jq`.
 
 ## Usage
 
@@ -35,7 +42,7 @@ Run `dcx` in a terminal to open the interactive launcher:
 
 - `Enter` — run the default action (`shell` if running, otherwise `up+shell`)
 - `Tab` — open the settings form (config, action, shell, port forwarding, pass-through toggles)
-- `s` — open an SSH shell (`dcf-ssh`)
+- `s` — open an SSH shell
 - `c` — launch Chrome with CDP forwarding over SSH (macOS)
 - `p` — toggle background port forwarding
 - `d` — tear down the container

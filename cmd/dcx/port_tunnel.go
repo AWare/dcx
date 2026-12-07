@@ -105,20 +105,16 @@ func stopPortTunnel(u *ui.UI, workspace, config string) error {
 	if err != nil || tunnel == nil {
 		return err
 	}
-	fish, err := exec.LookPath("fish")
-	if err != nil {
+	args := []string{"-F", "/dev/null", "-S", filepath.Join(tunnel.Directory, "control"), "-O", "exit", "dcf-ssh"}
+	exec.Command("ssh", args...).Run()
+	session := &sshSession{container: tunnel.Container, directory: tunnel.Directory, remoteDir: tunnel.RemoteDir}
+	if err := session.cleanupRemote(); err != nil {
 		return err
 	}
-	cmd := exec.Command(fish, fishSSHArgs([]string{"--stop-ports"})...)
-	cmd.Env = append(os.Environ(),
-		"DCX_CONTAINER="+tunnel.Container,
-		"DCX_PORT_DIR="+tunnel.Directory,
-		"DCX_REMOTE_DIR="+tunnel.RemoteDir)
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("stopping port forwarding: %w", err)
-	}
 	if err := os.Remove(file); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(tunnel.Directory); err != nil {
 		return err
 	}
 	u.OK("stopped port forwarding")
@@ -135,10 +131,6 @@ func startPortTunnel(u *ui.UI, p *project, container string, ports []string) err
 	if err := stopPortTunnel(u, p.workspace, p.config); err != nil {
 		return err
 	}
-	fish, err := exec.LookPath("fish")
-	if err != nil {
-		return err
-	}
 	file, err := portTunnelFile(p.workspace, p.config)
 	if err != nil {
 		return err
@@ -152,7 +144,11 @@ func startPortTunnel(u *ui.UI, p *project, container string, ports []string) err
 	}
 	tunnel := portTunnel{Container: container, Directory: dir,
 		RemoteDir: "/tmp/dcf-ssh-" + filepath.Base(dir), Ports: ports}
-	data, _ := json.Marshal(tunnel)
+	data, err := json.Marshal(tunnel)
+	if err != nil {
+		os.Remove(dir)
+		return err
+	}
 	state, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		os.Remove(dir)
@@ -169,14 +165,25 @@ func startPortTunnel(u *ui.UI, p *project, container string, ports []string) err
 		os.Remove(dir)
 		return err
 	}
-	cmd := exec.Command(fish, fishSSHArgs([]string{"--background-ports"})...)
-	cmd.Dir = p.workspace
-	cmd.Env = append(os.Environ(),
-		"DCX_WORKSPACE="+p.workspace, "DCX_CONFIG="+p.config,
-		"DCX_PORTS="+strings.Join(ports, " "),
-		"DCX_PORT_DIR="+dir, "DCX_REMOTE_DIR="+tunnel.RemoteDir)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	err = cmd.Run()
+	mappings, err := forwardedPorts(ports)
+	if err == nil {
+		var session *sshSession
+		session, err = newSSHSession(container, dir, tunnel.RemoteDir)
+		if err == nil {
+			args := session.args()
+			for _, mapping := range mappings {
+				host, remote, _ := strings.Cut(mapping, ":")
+				args = append(args, "-L", "127.0.0.1:"+host+":127.0.0.1:"+remote)
+				fmt.Printf("Forwarding 127.0.0.1:%s to container port %s\n", host, remote)
+			}
+			if writeErr := os.WriteFile(filepath.Join(dir, "ports"), []byte(strings.Join(mappings, " ")+"\n"), 0o600); writeErr != nil {
+				err = writeErr
+			} else {
+				args = append(args, "-f", "-N", "-M", "-S", filepath.Join(dir, "control"))
+				err = sshCommand(session, args, "")
+			}
+		}
+	}
 	if err != nil {
 		_ = stopPortTunnel(u, p.workspace, p.config)
 		return fmt.Errorf("starting port forwarding: %w", err)
