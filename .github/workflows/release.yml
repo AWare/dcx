@@ -35,7 +35,7 @@ jobs:
             os=${target%/*} arch=${target#*/}
             dir=dist/dcx-$os-$arch
             mkdir -p "$dir"
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "$dir/dcx" .
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "$dir/dcx" ./cmd/dcx
             tar -C "$dir" -czf "dist/dcx-$os-$arch.tar.gz" dcx
           done
           ls -l dist/*.tar.gz
