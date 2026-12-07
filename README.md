@@ -28,7 +28,27 @@ go install github.com/AWare/dcx/cmd/dcx@latest
 
 ### SSH setup
 
-With the usual Guardian Dev Env setup, provision the container's OpenSSH and netcat packages in the Dev Env configuration before creating the container. If using the dotfiles Dev Env configuration, these packages are already provisioned; run `dcx --rebuild` after updating an older container. For a custom Debian/Ubuntu-based image, include `openssh-server`, `openssh-client`, and `netcat-openbsd` in its package setup and rebuild.
+For a Guardian Dev Env project using a Debian/Ubuntu-based container, run `devenv init` in the project root **only if** `.devcontainer/devenv.yaml` does not exist. Add this entry to that file's `postCreateCommand` list (keep any existing entries):
+
+```yaml
+postCreateCommand:
+  - cmd: >-
+      sudo apt-get update &&
+      sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends
+      openssh-server openssh-client netcat-openbsd &&
+      (sudo service ssh stop || true)
+    workingDirectory: "."
+```
+
+The final command stops any default SSH service started by package installation; `dcx` starts its own session-only server instead. If your personal Guardian Dev Env `~/.config/devenv/devenv.yaml` already provisions these packages through `dotfiles.installCommand`, do not add a second installation step. For a non-Debian image, use its package manager for the same three programs.
+
+From the project root, run `dcx --rebuild --up --yes`. This runs `devenv generate` for the selected `.devcontainer/devenv.yaml`, recreates the container, and runs its setup commands. Wait for setup to complete before checking the tools:
+
+```sh
+dcx --shell --bash --yes --no-gh --no-keys -- -c 'test -x /usr/sbin/sshd && command -v nc && command -v ssh-keygen'
+```
+
+If the command fails, check the setup log printed by `dcx`; Guardian Dev Env's `postCreateCommand` can still be running after the container becomes accessible.
 
 Run `dcx` on the host and press `s` for an SSH shell, or use `p` / `dcx --ports 8080` for port forwarding. `dcx` creates temporary keys and starts a loopback-only SSH server in the container; no manual `sshd` configuration, `authorized_keys`, or exposed SSH port is needed. SSH setup no longer requires a host Fish function, Python, or `jq`.
 
