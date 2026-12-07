@@ -32,6 +32,10 @@ With the usual Guardian Dev Env setup, provision the container's OpenSSH and net
 
 Run `dcx` on the host and press `s` for an SSH shell, or use `p` / `dcx --ports 8080` for port forwarding. `dcx` creates temporary keys and starts a loopback-only SSH server in the container; no manual `sshd` configuration, `authorized_keys`, or exposed SSH port is needed. SSH setup no longer requires a host Fish function, Python, or `jq`.
 
+The SSH workflow is the former `dcf-ssh` workflow implemented in Go rather than Fish/Python: it still generates a per-session Ed25519 key pair and container host key, runs `sshd` on container loopback, connects through `docker exec ... nc`, and uses a session-only `known_hosts` file. It still restricts SSH login to `vscode` with public-key authentication, forwards selected ports on host loopback, and restores the account's original password hash and removes temporary state on normal shutdown. `dcx` does **not** stop a pre-existing SSH service, and now changes the account password only when the account was locked. Neither version can guarantee cleanup after a crash or failed Docker command; background tunnels are stopped via `p`, `--ports`, rebuild, or down.
+
+This equivalence is about the SSH transport, not credential isolation: SSH shells can still forward the host `gh` token and API keys into the container unless disabled with `--no-gh` / `--no-keys`. The separate container-side macOS browser bridge still needs Python. See the draft PR for the old-to-new behavior mapping and validation limits.
+
 ## Usage
 
 ```sh
