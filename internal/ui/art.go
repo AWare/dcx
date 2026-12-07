@@ -7,21 +7,32 @@ import (
 	_ "image/png"
 	"io"
 	"os"
+	"os/exec"
 
 	"golang.org/x/term"
 )
 
-// Art draws an image on stderr using ANSI truecolor half-blocks, about 30% of
-// the terminal wide and up to 20 rows tall. It does nothing away from a
-// terminal or when the image is missing/unreadable: it's decoration.
+// Art draws an image on stderr, about 30% of the terminal wide and up to 20
+// rows tall. Uses chafa when installed, otherwise falls back to ANSI truecolor
+// half-blocks. Does nothing away from a terminal or when the file is missing.
 func Art(path string) {
 	fd := int(os.Stderr.Fd())
 	if !term.IsTerminal(fd) {
 		return
 	}
+	if _, err := os.Stat(path); err != nil {
+		return
+	}
 	width := 40
 	if w, _, err := term.GetSize(fd); err == nil && w > 0 {
 		width = max(w*3/10, 10)
+	}
+	if chafa, err := exec.LookPath("chafa"); err == nil {
+		cmd := exec.Command(chafa, "--size", fmt.Sprintf("%dx20", width), path)
+		cmd.Stdout = os.Stderr
+		if cmd.Run() == nil {
+			return
+		}
 	}
 	_ = renderArt(os.Stderr, path, width, 20)
 }
