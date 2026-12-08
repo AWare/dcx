@@ -23,7 +23,38 @@ go install github.com/AWare/dcx/cmd/dcx@latest
 - `docker` and `devcontainer` CLI
 - `devenv` (only if regenerating `.devcontainer/user/devcontainer.json` from `.devcontainer/devenv.yaml`)
 - `gh` (optional, for forwarding a GitHub token and cloning composite projects)
-- `fish`, `ssh`, `ssh-keygen`, `jq`, `python3` (optional, for `dcf-ssh` SSH/Chrome/port-forwarding workflows)
+- OpenSSH client (`ssh`, `ssh-keygen`) on the host for SSH shells and port forwarding
+- `openssh-server`, `openssh-client` (for `ssh-keygen`), and `netcat-openbsd` in the container for SSH workflows; `python3` in the container for the optional macOS host-browser bridge
+
+### SSH setup
+
+For a Guardian Dev Env project using a Debian/Ubuntu-based container, run `devenv init` in the project root **only if** `.devcontainer/devenv.yaml` does not exist. Add this entry to that file's `postCreateCommand` list (keep any existing entries):
+
+```yaml
+postCreateCommand:
+  - cmd: >-
+      sudo apt-get update &&
+      sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends
+      openssh-server openssh-client netcat-openbsd &&
+      (sudo service ssh stop || true)
+    workingDirectory: "."
+```
+
+The final command stops any default SSH service started by package installation; `dcx` starts its own session-only server instead. If your personal Guardian Dev Env `~/.config/devenv/devenv.yaml` already provisions these packages through `dotfiles.installCommand`, do not add a second installation step. For a non-Debian image, use its package manager for the same three programs.
+
+From the project root, run `dcx --rebuild --up --yes`. This runs `devenv generate` for the selected `.devcontainer/devenv.yaml`, recreates the container, and runs its setup commands. Wait for setup to complete before checking the tools:
+
+```sh
+dcx --shell --bash --yes --no-gh --no-keys -- -c 'test -x /usr/sbin/sshd && command -v nc && command -v ssh-keygen'
+```
+
+If the command fails, check the setup log printed by `dcx`; Guardian Dev Env's `postCreateCommand` can still be running after the container becomes accessible.
+
+Run `dcx` on the host and press `s` for an SSH shell, or use `p` / `dcx --ports 8080` for port forwarding. `dcx` creates temporary keys and starts a loopback-only SSH server in the container; no manual `sshd` configuration, `authorized_keys`, or exposed SSH port is needed. SSH setup no longer requires a host Fish function, Python, or `jq`.
+
+The SSH workflow is the former `dcf-ssh` workflow implemented in Go rather than Fish/Python: it still generates a per-session Ed25519 key pair and container host key, runs `sshd` on container loopback, connects through `docker exec ... nc`, and uses a session-only `known_hosts` file. It still restricts SSH login to `vscode` with public-key authentication, forwards selected ports on host loopback, and restores the account's original password hash and removes temporary state on normal shutdown. `dcx` does **not** stop a pre-existing SSH service, and now changes the account password only when the account was locked. Neither version can guarantee cleanup after a crash or failed Docker command; background tunnels are stopped via `p`, `--ports`, rebuild, or down.
+
+This equivalence is about the SSH transport, not credential isolation: SSH shells can still forward the host `gh` token and API keys into the container unless disabled with `--no-gh` / `--no-keys`. The separate container-side macOS browser bridge still needs Python. See the draft PR for the old-to-new behavior mapping and validation limits.
 
 ## Usage
 
@@ -35,7 +66,7 @@ Run `dcx` in a terminal to open the interactive launcher:
 
 - `Enter` — run the default action (`shell` if running, otherwise `up+shell`)
 - `Tab` — open the settings form (config, action, shell, port forwarding, pass-through toggles)
-- `s` — open an SSH shell (`dcf-ssh`)
+- `s` — open an SSH shell
 - `c` — launch Chrome with CDP forwarding over SSH (macOS)
 - `p` — toggle background port forwarding
 - `d` — tear down the container

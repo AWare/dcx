@@ -414,7 +414,7 @@ func run(argv []string) error {
 		if err := setupPlaywright(u, p, o, p.state.running[0]); err != nil {
 			return err
 		}
-		return runSSHWorkflow(p, o, sshMode, o.extra)
+		return runSSHWorkflow(p, o, sshMode, o.extra, ghToken)
 	}
 
 	container := ""

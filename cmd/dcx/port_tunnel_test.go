@@ -26,30 +26,36 @@ func TestManagedPortTunnel(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
-	fish := `#!/bin/sh
-case "$*" in
-  *--background-ports)
-    : > "$DCX_PORT_DIR/ports"
-    for port in $DCX_PORTS; do printf '%s:%s\n' "$port" "$port" >> "$DCX_PORT_DIR/ports"; done
-    touch "$DCX_PORT_DIR/control"
-    ;;
-  *--stop-ports)
-    rm -f "$DCX_PORT_DIR/control"
-    rm -rf "$DCX_PORT_DIR"
-    ;;
-  *) exit 1 ;;
-esac
-`
 	ssh := `#!/bin/sh
 socket=
 while [ "$#" -gt 0 ]; do
-  if [ "$1" = -S ]; then socket=$2; break; fi
+  if [ "$1" = -S ]; then socket=$2; fi
+  if [ "$1" = -O ]; then action=$2; fi
   shift
 done
-test -e "$socket" || exit 1
-echo 'Master running (pid=4567)' >&2
+case "$action" in
+  check) test -e "$socket" || exit 1; echo 'Master running (pid=4567)' >&2 ;;
+  exit) rm -f "$socket" ;;
+  *) touch "$socket" ;;
+esac
 `
-	for name, script := range map[string]string{"fish": fish, "ssh": ssh} {
+	docker := `#!/bin/sh
+case "$*" in
+  *"nc -z 127.0.0.1 "*) exit 1 ;;
+esac
+exit 0
+`
+	keygen := `#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -f ]; then
+    touch "$2" "$2.pub"
+    exit 0
+  fi
+  shift
+done
+exit 1
+`
+	for name, script := range map[string]string{"docker": docker, "ssh": ssh, "ssh-keygen": keygen} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
