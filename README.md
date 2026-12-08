@@ -1,5 +1,12 @@
 # dcx
 
+> [!IMPORTANT]
+> This tool is for my personal use and is shared on GitHub mostly for use by my colleagues.
+> It is almost entirely vibe-coded and based on my personal needs and workflow.
+>
+> If it is helpful to you, then feel free to use it.
+> I will endeavour to address any pull requests and issues.
+
 Devcontainer launcher and session manager.
 
 Starts, enters, rebuilds, or tears down the current project's devcontainer, with an interactive launcher on a terminal and non-interactive flags for scripts.
