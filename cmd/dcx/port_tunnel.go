@@ -165,14 +165,18 @@ func startPortTunnel(u *ui.UI, p *project, container string, ports []string) err
 		os.Remove(dir)
 		return err
 	}
-	mappings, err := forwardedPorts(ports)
+	mappings, err := forwardedPortsAfterStartup(ports)
 	if err == nil {
 		var session *sshSession
 		session, err = newSSHSession(container, dir, tunnel.RemoteDir)
 		if err == nil {
 			args := session.args()
-			for _, mapping := range mappings {
+			for i, mapping := range mappings {
 				host, remote, _ := strings.Cut(mapping, ":")
+				requested, _, _ := strings.Cut(ports[i], ":")
+				if host != requested {
+					u.Warn(fmt.Sprintf("host port %s is busy; forwarding on 127.0.0.1:%s instead", requested, host))
+				}
 				args = append(args, "-L", "127.0.0.1:"+host+":127.0.0.1:"+remote)
 				fmt.Printf("Forwarding 127.0.0.1:%s to container port %s\n", host, remote)
 			}
@@ -194,6 +198,29 @@ func startPortTunnel(u *ui.UI, p *project, container string, ports []string) err
 	}
 	_ = stopPortTunnel(u, p.workspace, p.config)
 	return errors.New("port forwarding exited before it became ready")
+}
+
+func forwardedPortsAfterStartup(ports []string) ([]string, error) {
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		mappings, err := forwardedPorts(ports)
+		if err != nil {
+			return nil, err
+		}
+		matched := true
+		for i, mapping := range mappings {
+			host, _, _ := strings.Cut(mapping, ":")
+			requested, _, _ := strings.Cut(ports[i], ":")
+			if host != requested {
+				matched = false
+				break
+			}
+		}
+		if matched || time.Now().After(deadline) {
+			return mappings, nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 func togglePortTunnel(u *ui.UI, p *project, o *options) error {

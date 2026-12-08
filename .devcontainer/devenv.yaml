@@ -1,0 +1,12 @@
+name: dcx
+modules:
+  - mise
+  - github-copilot
+
+postCreateCommand:
+  - cmd: >-
+      sudo apt-get update &&
+      sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends
+      openssh-server openssh-client netcat-openbsd &&
+      (sudo service ssh stop || true)
+    workingDirectory: "."

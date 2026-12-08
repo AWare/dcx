@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AWare/dcx/internal/ui"
 )
@@ -19,6 +22,26 @@ func TestPortsAreNotForwardedByDefault(t *testing.T) {
 	o.applyDefaults(&project{config: config})
 	if len(o.ports) != 0 {
 		t.Fatalf("default ports = %v, want none", o.ports)
+	}
+}
+
+func TestForwardedPortsWaitForStartupPort(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		listener.Close()
+	}()
+	defer listener.Close()
+	mappings, err := forwardedPortsAfterStartup([]string{port + ":3000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mappings) != 1 || mappings[0] != port+":3000" {
+		t.Fatalf("forwarded ports after startup = %v, want %s:3000", mappings, port)
 	}
 }
 
