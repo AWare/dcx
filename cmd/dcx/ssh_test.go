@@ -78,6 +78,19 @@ printf '%s\n' "$@" > "$SSH_ARGS"
 		!strings.Contains(args[len(args)-1], "'bash' '-l' '-c' 'printf '\\''hello world'\\'''") {
 		t.Fatalf("unexpected SSH arguments: %q", args)
 	}
+
+	o.shell = "copilot"
+	if err := runSSHWorkflow(p, o, launchSSH, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(os.Getenv("SSH_ARGS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	args = strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	if !strings.Contains(args[len(args)-1], "mise/shims") || !strings.HasSuffix(args[len(args)-1], "'sh' 'copilot'") {
+		t.Fatalf("unexpected copilot SSH arguments: %q", args)
+	}
 }
 
 func TestForwardedPortsFallbackAndValidation(t *testing.T) {

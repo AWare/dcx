@@ -14,6 +14,24 @@ import (
 	"time"
 )
 
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "__browser-agent":
+			if err := runBrowserAgent(); err != nil {
+				os.Exit(1)
+			}
+			os.Exit(0)
+		case "__host-open":
+			if err := runHostOpen(os.Args[2:]); err != nil {
+				os.Exit(1)
+			}
+			os.Exit(0)
+		}
+	}
+	os.Exit(m.Run())
+}
+
 func TestBrowserURLValidation(t *testing.T) {
 	for _, raw := range []string{
 		"https://github.com/AWare/dotfiles/pull/21?x=a%26b#discussion",
@@ -35,12 +53,8 @@ func TestBrowserURLValidation(t *testing.T) {
 }
 
 func TestBrowserBridge(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 unavailable")
-	}
 	opened := make(chan string, 10)
-	bridge, err := startBrowserAgent(exec.Command(python, "-u", "-c", browserAgent), func(url string) error {
+	bridge, err := startBrowserAgent(exec.Command(os.Args[0], "__browser-agent"), func(url string) error {
 		opened <- url
 		if strings.Contains(url, "/fail") {
 			return errors.New("browser unavailable")
@@ -93,8 +107,11 @@ func TestBrowserBridge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	endpoint := regexp.MustCompile(`ENDPOINT = '([^']+)'`).FindSubmatch(data)[1]
-	token := regexp.MustCompile(`TOKEN = '([^']+)'`).FindSubmatch(data)[1]
+	match := regexp.MustCompile(`__host-open '([^']+)' '([^']+)'`).FindSubmatch(data)
+	if len(match) != 3 {
+		t.Fatalf("unexpected host-open wrapper: %s", data)
+	}
+	endpoint, token := match[1], match[2]
 	client := &http.Client{Timeout: 2 * time.Second}
 	for _, tc := range []struct {
 		method, path, auth, body string
@@ -120,7 +137,7 @@ func TestBrowserBridge(t *testing.T) {
 			t.Errorf("%s %s: got %d, want %d", tc.method, tc.path, response.StatusCode, tc.status)
 		}
 	}
-	other, err := startBrowserAgent(exec.Command(python, "-u", "-c", browserAgent), func(string) error {
+	other, err := startBrowserAgent(exec.Command(os.Args[0], "__browser-agent"), func(string) error {
 		return nil
 	})
 	if err != nil {

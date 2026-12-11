@@ -245,7 +245,7 @@ func runSSHWorkflow(p *project, o *options, mode launchChoice, shellArgs []strin
 		}
 	}
 	sh := o.shell
-	if sh == "fish" || sh == "zsh" {
+	if sh == "fish" || sh == "zsh" || sh == "copilot" {
 		ok, err := hasShell(container, sh)
 		if err != nil {
 			return err
@@ -260,10 +260,13 @@ func runSSHWorkflow(p *project, o *options, mode launchChoice, shellArgs []strin
 		words = append(words, "CHROME_CDP_URL=http://127.0.0.1:"+strconv.Itoa(chrome.remotePort),
 			"CHROME_CDP_WS_URL="+chrome.forwardedURL())
 	}
-	if bridge != nil {
-		words = append(words, "sh", "-c", `export PATH="$DCX_BROWSER_BIN:$PATH"; exec "$@"`, "sh")
+	if bridge != nil || sh == "copilot" {
+		words = append(words, "sh", "-c", `export PATH="${DCX_BROWSER_BIN:+$DCX_BROWSER_BIN:}$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"; exec "$@"`, "sh")
 	}
-	words = append(words, sh, "-l")
+	words = append(words, sh)
+	if sh != "copilot" {
+		words = append(words, "-l")
+	}
 	words = append(words, shellArgs...)
 	args := append(session.args(), "-tt")
 	if mode == launchChrome {

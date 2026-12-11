@@ -1,23 +1,30 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
-	_ "embed"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
-)
 
-//go:embed browser.py
-var browserAgent string
+	"github.com/AWare/dcx/internal/ui"
+)
 
 type browserBridge struct {
 	bin  string
@@ -29,7 +36,7 @@ func startBrowserBridge(container string) (*browserBridge, error) {
 		return nil, nil
 	}
 	cmd := exec.Command("docker", "exec", "-i", "--user", "vscode", container,
-		"python3", "-u", "-c", browserAgent)
+		"sh", "-c", `export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"; exec dcx __browser-agent`)
 	return startBrowserAgent(cmd, func(rawURL string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -127,4 +134,160 @@ func (b *browserBridge) env() []string {
 
 func browserWarning(err error) string {
 	return fmt.Sprintf("Host Firefox bridge unavailable: %v", err)
+}
+
+func runBrowserAgent() error {
+	var rawToken [32]byte
+	if _, err := rand.Read(rawToken[:]); err != nil {
+		return err
+	}
+	token := hex.EncodeToString(rawToken[:])
+
+	directory, err := os.MkdirTemp("/tmp", "dcx-browser-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(directory)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	endpoint := "http://" + ln.Addr().String() + "/open"
+
+	exe, err := os.Executable()
+	if err != nil {
+		ln.Close()
+		return err
+	}
+	wrapper := "#!/bin/sh\nexec " + shellQuote(exe) + " __host-open " + shellQuote(endpoint) + " " + shellQuote(token) + ` "$@"` + "\n"
+	hostOpenPath := filepath.Join(directory, "host-open")
+	if err := os.WriteFile(hostOpenPath, []byte(wrapper), 0o700); err != nil {
+		ln.Close()
+		return err
+	}
+	for _, name := range []string{"xdg-open", "open"} {
+		if err := os.Symlink("host-open", filepath.Join(directory, name)); err != nil {
+			ln.Close()
+			return err
+		}
+	}
+
+	replies := make(chan bool, 1)
+	var mu sync.Mutex
+	srv := &http.Server{
+		ReadTimeout:  20 * time.Second,
+		WriteTimeout: 20 * time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost {
+				http.Error(w, "method not allowed", http.StatusNotImplemented)
+				return
+			}
+			if r.URL.Path != "/open" {
+				http.NotFound(w, r)
+				return
+			}
+			want := "Bearer " + token
+			got := r.Header.Get("Authorization")
+			if len(got) != len(want) || subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+			if r.ContentLength <= 0 || r.ContentLength > 16384 {
+				http.Error(w, "bad request", http.StatusBadRequest)
+				return
+			}
+			body, err := io.ReadAll(io.LimitReader(r.Body, 16385))
+			if err != nil || len(body) == 0 || len(body) > 16384 {
+				http.Error(w, "bad request", http.StatusBadRequest)
+				return
+			}
+			var req struct {
+				URL *string `json:"url"`
+			}
+			if json.Unmarshal(body, &req) != nil || req.URL == nil {
+				http.Error(w, "bad request", http.StatusBadRequest)
+				return
+			}
+
+			mu.Lock()
+			defer mu.Unlock()
+			line, _ := json.Marshal(struct {
+				URL string `json:"url"`
+			}{*req.URL})
+			if _, err := fmt.Fprintf(os.Stdout, "%s\n", line); err != nil {
+				http.Error(w, "bad gateway", http.StatusBadGateway)
+				return
+			}
+			select {
+			case ok := <-replies:
+				w.Header().Set("Content-Length", "0")
+				if ok {
+					w.WriteHeader(http.StatusOK)
+				} else {
+					w.WriteHeader(http.StatusBadGateway)
+				}
+			case <-time.After(15 * time.Second):
+				http.Error(w, "gateway timeout", http.StatusGatewayTimeout)
+			}
+		}),
+	}
+
+	go func() {
+		scanner := bufio.NewScanner(os.Stdin)
+		for scanner.Scan() {
+			var reply struct {
+				OK bool `json:"ok"`
+			}
+			if json.Unmarshal(scanner.Bytes(), &reply) == nil {
+				replies <- reply.OK
+			}
+		}
+		srv.Close()
+	}()
+
+	hello, _ := json.Marshal(struct {
+		Bin string `json:"bin"`
+	}{directory})
+	if _, err := fmt.Fprintf(os.Stdout, "%s\n", hello); err != nil {
+		srv.Close()
+		return err
+	}
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+func runHostOpen(args []string) error {
+	if len(args) != 3 {
+		fmt.Fprintln(os.Stderr, "usage: host-open <http(s)://url>")
+		return ui.ExitCode(1)
+	}
+	body, _ := json.Marshal(struct {
+		URL string `json:"url"`
+	}{args[2]})
+	req, err := http.NewRequest(http.MethodPost, args[0], bytes.NewReader(body))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "host-open: could not open URL in host Firefox; check the dcx session")
+		return ui.ExitCode(1)
+	}
+	req.Header.Set("Authorization", "Bearer "+args[1])
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{
+		Timeout:   15 * time.Second,
+		Transport: &http.Transport{Proxy: nil},
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "host-open: could not open URL in host Firefox; check the dcx session")
+		return ui.ExitCode(1)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		fmt.Fprintln(os.Stderr, "host-open: could not open URL in host Firefox; check the dcx session")
+		return ui.ExitCode(1)
+	}
+	return nil
 }

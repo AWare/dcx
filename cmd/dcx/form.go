@@ -84,7 +84,7 @@ func askOptions(o *options, p *project) error {
 		),
 		huh.NewGroup(
 			huh.NewSelect[string]().Title("Shell").Inline(true).
-				Options(huh.NewOptions("fish", "bash", "zsh")...).Value(&o.shell),
+				Options(huh.NewOptions("fish", "bash", "zsh", "copilot")...).Value(&o.shell),
 		).WithHideFunc(func() bool { return !o.action.shells() }),
 		huh.NewGroup(
 			huh.NewMultiSelect[string]().Title("Start background port forwarding").

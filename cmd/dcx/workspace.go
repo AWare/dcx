@@ -76,6 +76,25 @@ func (p *project) configByLabel(label string) *configChoice {
 	return nil
 }
 
+func (p *project) canInit() bool {
+	return p.configByLabel("project") == nil && p.configByLabel("fallback") != nil && p.workspace != dotfiles.Dir()
+}
+
+func (p *project) initFromFallback() error {
+	fb := p.configByLabel("fallback")
+	if fb == nil {
+		return errors.New("no dotfiles fallback config to copy ($DOTFILES is unset)")
+	}
+	if p.configByLabel("project") != nil {
+		return errors.New("project already has a devcontainer config")
+	}
+	src := filepath.Dir(filepath.Dir(filepath.Dir(fb.path)))
+	if err := os.CopyFS(filepath.Join(p.workspace, ".devcontainer"), os.DirFS(filepath.Join(src, ".devcontainer"))); err != nil {
+		return fmt.Errorf("copying fallback config: %w", err)
+	}
+	return nil
+}
+
 // worktreesDir is where linked worktrees live (wt puts them there), inside the
 // main checkout so its container sees them; git ignores it via info/exclude.
 const worktreesDir = ".worktrees"

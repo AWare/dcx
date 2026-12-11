@@ -81,7 +81,7 @@ func keyReport(u *ui.UI, o *options, ghToken string) string {
 
 func hasShell(container, shell string) (bool, error) {
 	err := exec.Command("docker", "exec", "--user", "vscode", container,
-		"sh", "-c", "command -v \"$1\" >/dev/null 2>&1 || exit 42", "sh", shell).Run()
+		"sh", "-c", `export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"; command -v "$1" >/dev/null 2>&1 || exit 42`, "sh", shell).Run()
 	var ee *exec.ExitError
 	switch {
 	case err == nil:
@@ -144,7 +144,7 @@ func shell(u *ui.UI, p *project, o *options, container, ghToken string) error {
 	}
 
 	sh := o.shell
-	if sh == "fish" || sh == "zsh" {
+	if sh == "fish" || sh == "zsh" || sh == "copilot" {
 		ok, err := hasShell(container, sh)
 		if err != nil {
 			return err
@@ -171,9 +171,9 @@ func shell(u *ui.UI, p *project, o *options, container, ghToken string) error {
 	for _, kv := range append(shellEnv(o, ghToken, vaultMounted), bridge.env()...) {
 		args = append(args, "-e", kv)
 	}
-	if bridge != nil {
+	if bridge != nil || sh == "copilot" {
 		args = append(args, container, "sh", "-c",
-			`export PATH="$DCX_BROWSER_BIN:$PATH"; exec "$@"`, "sh", sh)
+			`export PATH="${DCX_BROWSER_BIN:+$DCX_BROWSER_BIN:}$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"; exec "$@"`, "sh", sh)
 	} else {
 		args = append(args, container, sh)
 	}
