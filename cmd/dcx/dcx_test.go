@@ -276,6 +276,10 @@ func TestParseArgs(t *testing.T) {
 	if !o.fallback {
 		t.Fatal("--fallback not parsed")
 	}
+	o, _ = parseArgs([]string{"--init"})
+	if !o.init {
+		t.Fatal("--init not parsed")
+	}
 	o, _ = parseArgs([]string{"--zsh"})
 	if o.shell != "zsh" {
 		t.Fatal("--zsh did not select Zsh")
@@ -283,6 +287,26 @@ func TestParseArgs(t *testing.T) {
 	o, _ = parseArgs([]string{"--bash"})
 	if o.shell != "bash" {
 		t.Fatal("--bash did not select Bash")
+	}
+	o, _ = parseArgs([]string{"--fish"})
+	if o.shell != "fish" {
+		t.Fatal("--fish did not select Fish")
+	}
+	o, _ = parseArgs([]string{"--copilot"})
+	if o.shell != "copilot" {
+		t.Fatal("--copilot did not select Copilot")
+	}
+	t.Setenv("SHELL", "/opt/homebrew/bin/fish")
+	if got := defaultShell(); got != "fish" {
+		t.Fatalf("defaultShell() = %q, want fish", got)
+	}
+	t.Setenv("SHELL", "/bin/zsh")
+	if got := defaultShell(); got != "zsh" {
+		t.Fatalf("defaultShell() = %q, want zsh", got)
+	}
+	t.Setenv("SHELL", "")
+	if got := defaultShell(); got != "bash" {
+		t.Fatalf("defaultShell() = %q, want bash", got)
 	}
 	o, _ = parseArgs([]string{"--up", "--playwright", "--yes"})
 	o.applyDefaults(noneProject)
@@ -372,7 +396,7 @@ func TestLaunchChoiceForKey(t *testing.T) {
 		{"d", false, "", false},
 		{"esc", false, launchCancel, true},
 	} {
-		got, accepted := launchChoiceForKey(tc.key, tc.canDown, false, false, false)
+		got, accepted := launchChoiceForKey(tc.key, tc.canDown, false, false, false, false)
 		if got != tc.want || accepted != tc.accepted {
 			t.Errorf("%q: got %q, %t; want %q, %t", tc.key, got, accepted, tc.want, tc.accepted)
 		}
@@ -390,17 +414,59 @@ func TestLaunchChoiceForKey(t *testing.T) {
 		{"p", true, false, launchPorts, true},
 		{"s", false, false, "", false},
 	} {
-		got, accepted := launchChoiceForKey(tc.key, false, tc.canSSH, tc.canSSH, tc.canChrome)
+		got, accepted := launchChoiceForKey(tc.key, false, tc.canSSH, tc.canSSH, tc.canChrome, false)
 		if got != tc.want || accepted != tc.accepted {
 			t.Errorf("%q: got %q, %t; want %q, %t", tc.key, got, accepted, tc.want, tc.accepted)
 		}
 	}
-	if got, ok := launchChoiceForKey("p", false, false, true, false); !ok || got != launchPorts {
+	if got, ok := launchChoiceForKey("p", false, false, true, false, false); !ok || got != launchPorts {
 		t.Fatal("port tunnel remains manageable without a running container")
 	}
-	launcher := &launcherModel{action: "shell", canPorts: true, ports: "ports: 127.0.0.1:1234 -> 1234"}
-	if view := launcher.View(); !strings.Contains(view, launcher.ports) || !strings.Contains(view, "p edit ports") {
-		t.Fatalf("launcher does not show active forwarding: %s", view)
+	if got, ok := launchChoiceForKey("i", false, false, false, false, true); !ok || got != launchInit {
+		t.Fatal("i did not select init when canInit is true")
+	}
+	if _, ok := launchChoiceForKey("i", false, false, false, false, false); ok {
+		t.Fatal("i accepted when canInit is false")
+	}
+	launcher := &launcherModel{action: "shell", canPorts: true, canInit: true, ports: "ports: 127.0.0.1:1234 -> 1234"}
+	if view := launcher.View(); !strings.Contains(view, launcher.ports) || !strings.Contains(view, "p edit ports") || !strings.Contains(view, "i init") {
+		t.Fatalf("launcher does not show active forwarding or init: %s", view)
+	}
+}
+
+func TestInitFromFallback(t *testing.T) {
+	root := t.TempDir()
+	dotfiles := filepath.Join(root, "dotfiles")
+	workspace := filepath.Join(root, "project")
+	writeCompositeFixture(t, dotfiles, ".devcontainer/devenv.yaml", "name: fallback\n")
+	writeCompositeFixture(t, dotfiles, ".devcontainer/user/devcontainer.json", `{"name":"fallback"}`)
+	writeCompositeFixture(t, workspace, "README", "workspace\n")
+	t.Setenv("DOTFILES", dotfiles)
+	t.Chdir(workspace)
+
+	p, err := resolveProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.canInit() {
+		t.Fatal("canInit() = false, want true")
+	}
+	if err := p.initFromFallback(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(workspace, ".devcontainer/devenv.yaml"))
+	if err != nil || string(data) != "name: fallback\n" {
+		t.Fatalf("copied devenv.yaml = %q, err = %v", data, err)
+	}
+	p2, err := resolveProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p2.canInit() {
+		t.Fatal("canInit() = true after init")
+	}
+	if err := p2.initFromFallback(); err == nil {
+		t.Fatal("expected error when project already has config")
 	}
 }
 

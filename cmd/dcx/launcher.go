@@ -19,6 +19,7 @@ const (
 	launchSSH      launchChoice = "ssh"
 	launchChrome   launchChoice = "chrome"
 	launchPorts    launchChoice = "ports"
+	launchInit     launchChoice = "init"
 )
 
 type launcherModel struct {
@@ -27,11 +28,12 @@ type launcherModel struct {
 	canSSH    bool
 	canPorts  bool
 	canChrome bool
+	canInit   bool
 	ports     string
 	choice    launchChoice
 }
 
-func launchChoiceForKey(key string, canDown, canSSH, canPorts, canChrome bool) (launchChoice, bool) {
+func launchChoiceForKey(key string, canDown, canSSH, canPorts, canChrome, canInit bool) (launchChoice, bool) {
 	switch key {
 	case "enter", " ":
 		return launchRun, true
@@ -48,6 +50,10 @@ func launchChoiceForKey(key string, canDown, canSSH, canPorts, canChrome bool) (
 	case "p", "P":
 		if canPorts {
 			return launchPorts, true
+		}
+	case "i", "I":
+		if canInit {
+			return launchInit, true
 		}
 	case "d", "D":
 		if canDown {
@@ -67,7 +73,7 @@ func (m *launcherModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
-	if choice, done := launchChoiceForKey(key.String(), m.canDown, m.canSSH, m.canPorts, m.canChrome); done {
+	if choice, done := launchChoiceForKey(key.String(), m.canDown, m.canSSH, m.canPorts, m.canChrome, m.canInit); done {
 		m.choice = choice
 		return m, tea.Quit
 	}
@@ -90,14 +96,17 @@ func (m *launcherModel) View() string {
 	if m.canPorts {
 		b.WriteString(" · p edit ports")
 	}
+	if m.canInit {
+		b.WriteString(" · i init")
+	}
 	b.WriteString(" · esc cancel\n")
 	return b.String()
 }
 
-func askLaunch(action action, canDown, canSSH, canPorts bool, ports string) (launchChoice, error) {
+func askLaunch(action action, canDown, canSSH, canPorts, canInit bool, ports string) (launchChoice, error) {
 	m := &launcherModel{
 		action: actionLabel(action), canDown: canDown,
-		canSSH: canSSH, canPorts: canPorts, canChrome: canSSH && runtime.GOOS == "darwin", ports: ports,
+		canSSH: canSSH, canPorts: canPorts, canChrome: canSSH && runtime.GOOS == "darwin", canInit: canInit, ports: ports,
 	}
 	result, err := tea.NewProgram(m, tea.WithOutput(os.Stderr)).Run()
 	if err != nil {
